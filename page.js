@@ -1,6 +1,12 @@
 module.exports=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bin Salem Quiz</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#46178f">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>
 <style>body{font-family:sans-serif;background:#46178f;color:#fff;margin:0;padding:16px;text-align:center}
@@ -23,7 +29,13 @@ table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:8p
 <script>
 let app=document.getElementById('app'),tok=localStorage.tok||'',role=localStorage.role||'',
 myName=localStorage.myName||'',D=null,tm=null,pin='',pid='',answered=-1,loginRole='admin',
-hostPlayers=[],autoMoved=-1,allSubjects=[];
+hostPlayers=[],autoMoved=-1,allSubjects=[],installPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
+async function installApp(){if(installPrompt){installPrompt.prompt();
+let r=await installPrompt.userChoice;
+if(r.outcome=='accepted')alert('تم تثبيت التطبيق، بتلقاه في شاشة جوالك الرئيسية');
+installPrompt=null;}
+else alert('إذا ما ظهر التثبيت: افتح قائمة النقاط الثلاث في المتصفح واختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية');}
 const grades=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع'];
 const subjects=['رياضيات','لغة عربية','قرآن كريم','علوم','لغة إنجليزية','اجتماعيات'];
 const roleNames=['مدير','مدرس','طالب'],roleKeys=['admin','teacher','student'];
@@ -40,7 +52,8 @@ function loginView(){clearInterval(tm);
 app.innerHTML='<div class="box"><h2>تسجيل الدخول</h2><div class="role">'+
 roleNames.map((n,i)=>'<button class="'+(loginRole==roleKeys[i]?'on':'')+'" onclick="setRole('+i+')">'+n+'</button>').join('')+
 '</div><input id="u" placeholder="الرمز"><input id="p" type="password" placeholder="كلمة المرور">'+
-'<button onclick="doLogin()">دخول</button></div>';}
+'<button onclick="doLogin()">دخول</button>'+
+'<button class="blue" onclick="installApp()">📲 تثبيت التطبيق على الجوال</button></div>';}
 async function doLogin(){try{let d=await api('/api/login','POST',
 {u:u.value.trim(),p:p.value,role:loginRole});
 tok=d.token;role=d.role;myName=d.name;
@@ -63,7 +76,7 @@ allSubjects.map((s,i)=>'<div class="row"><span>'+(i+1)+'. '+esc(s)+'</span>'+
 '<input id="newsub" placeholder="اسم مادة جديدة، مثال: حاسوب">'+
 '<button onclick="addSubject()">إضافة مادة</button></div>';
 h+='<div class="box"><h3>المدرسون والمدرسات ('+D.teachers.length+')</h3>'+
-D.teachers.map((t,i)=>'<div class="row"><span><b>'+(i+1)+'.</b> '+(t.gender=='أنثى'?'مدرسة':'مدرس')+': '+esc(t.name)+' - '+esc(t.code)+'<br>'+esc((t.subjects||[]).join('، '))+(t.locked?' 🔒 محظور':'')+'</span><span>'+
+D.teachers.map((t,i)=>'<div class="row"><span><b>'+(i+1)+'.</b> '+(t.gender=='أنثى'?'مدرسة':'مدرس')+': '+esc(t.name)+' - '+esc(t.code)+'<br>'+esc((t.subjects||[]).join('، '))+(t.locked?' 🔒 محظور':(t.fails?' - محاولات خاطئة: '+t.fails+' من 12':''))+'</span><span>'+
 (t.locked?'<button class="dark" onclick="unlock(1,'+i+')">فك الحظر</button> ':'')+
 '<button class="gray" onclick="card(1,'+i+')">بطاقة</button> '+
 '<button class="blue" onclick="editTeacher('+i+')">تعديل</button> '+
@@ -74,7 +87,7 @@ allSubjects.map((s,i)=>'<label class="chk"><input type="checkbox" class="tsubj" 
 '<select id="tg"><option>ذكر</option><option>أنثى</option></select>'+
 '<button onclick="addTeacher()">إضافة مدرس / مدرسة</button></div>';}
 h+='<div class="box"><h3>الطلاب ('+D.students.length+')</h3>'+
-D.students.map((s,i)=>'<div class="row"><span><b>'+(i+1)+'.</b> '+esc(s.name)+' - '+esc(s.code)+' - الصف '+grades[s.grade-1]+(s.locked?' 🔒 محظور':'')+'</span><span>'+
+D.students.map((s,i)=>'<div class="row"><span><b>'+(i+1)+'.</b> '+esc(s.name)+' - '+esc(s.code)+' - الصف '+grades[s.grade-1]+(s.locked?' 🔒 محظور':(s.fails?' - محاولات خاطئة: '+s.fails+' من 12':''))+'</span><span>'+
 (s.locked&&role=='admin'?'<button class="dark" onclick="unlock(0,'+i+')">فك الحظر</button> ':'')+
 '<button class="gray" onclick="card(0,'+i+')">بطاقة</button> '+
 '<button class="blue" onclick="editStudent('+i+')">تعديل</button> '+
@@ -308,6 +321,7 @@ app.innerHTML=h+'</div>';}catch(e){clearInterval(tm);alert(e.message);studentHom
 async function answer(i,qi){try{let d=await api('/api/z/'+pin+'/answer','POST',{pid:pid,choice:i});
 answered=qi;alert(d.ok?'إجابة صحيحة 🎉 +'+d.pts:'إجابة خاطئة');draw();}
 catch(e){alert(e.message);draw();}}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');
 if(tok&&role=='student')studentHome();
 else if(tok&&(role=='admin'||role=='teacher'))staff();
 else loginView();
