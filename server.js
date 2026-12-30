@@ -1,7 +1,7 @@
 const H=require('http'),C=require('crypto'),P=process.env.PORT||3000;
 const page=require('./page');
 const ses={},quizzes={},results=[];let qid=4;
-let teachers=[{name:'مدرس تجريبي',code:'teacher1',pass:'1234',subject:'رياضيات',gender:'ذكر',fails:0,locked:false,photo:''}];
+let teachers=[{name:'مدرس تجريبي',code:'teacher1',pass:'1234',subjects:['رياضيات','علوم'],gender:'ذكر',fails:0,locked:false,photo:''}];
 let students=[{name:'طالب تجريبي',code:'1001',pass:'1234',grade:1,fails:0,locked:false,photo:''}];
 let qs=[{id:1,grade:1,subject:'رياضيات',t:'كم ناتج 2 + 3؟',o:['4','5','6','7'],c:1},
 {id:2,grade:1,subject:'لغة عربية',t:'ما أول حرف في كلمة كتاب؟',o:['ب','ت','ك','ا'],c:2},
@@ -11,8 +11,13 @@ function body(req){return new Promise(f=>{let d='';req.on('data',c=>d+=c);req.on
 function auth(req){return ses[(req.headers.authorization||'').replace('Bearer ','')]||null;}
 function isAdmin(req){let s=auth(req);return s&&s.role=='admin';}
 function isStaff(req){let s=auth(req);return s&&(s.role=='admin'||s.role=='teacher');}
+function mySubjects(req){let s=auth(req);
+if(!s||s.role!='teacher')return null;
+let t=teachers.find(x=>x.code==s.code);return t?t.subjects:[];}
+function canSubject(req,subject){let list=mySubjects(req);
+return !list||list.includes(subject);}
 const S=H.createServer(async(req,res)=>{
-const path=new URL(req.url,'http://x').pathname;
+const url=new URL(req.url,'http://x'),path=url.pathname;
 if(path=='/')return send(res,200,page,'text/html; charset=utf-8');
 if(path=='/api/login'){let b=await body(req),user=null;
 if(b.role=='admin'&&b.u=='admin'&&b.p=='admin123')user={role:'admin',name:'المدير',code:'admin'};
@@ -31,22 +36,24 @@ let t=C.randomBytes(16).toString('hex');ses[t]=user;
 return send(res,200,{token:t,role:user.role,name:user.name});}
 if(path=='/api/data'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let s=auth(req);
-return send(res,200,{role:s.role,name:s.name,
-teachers:s.role=='admin'?teachers.map(t=>({name:t.name,code:t.code,subject:t.subject,pass:t.pass,photo:t.photo||'',gender:t.gender||'ذكر',locked:!!t.locked,fails:t.fails||0})):[],
+return send(res,200,{role:s.role,name:s.name,mySubjects:mySubjects(req),
+teachers:s.role=='admin'?teachers.map(t=>({name:t.name,code:t.code,subjects:t.subjects,pass:t.pass,photo:t.photo||'',gender:t.gender||'ذكر',locked:!!t.locked,fails:t.fails||0})):[],
 students:students.map(x=>({name:x.name,code:x.code,grade:x.grade,pass:x.pass,photo:x.photo||'',locked:!!x.locked,fails:x.fails||0})),
 questions:qs,results:results});}
 if(path=='/api/teachers'){if(!isAdmin(req))return send(res,403,{error:'للمدير فقط'});
 let b=await body(req);
 if(!b.name||!b.code||!b.pass)return send(res,400,{error:'املأ اسم المدرس ورمزه وكلمة مروره'});
+if(!b.subjects||!b.subjects.length)return send(res,400,{error:'اختر مادة واحدة على الأقل للمدرس'});
 if(b.code=='admin'||teachers.some(t=>t.code==b.code))return send(res,400,{error:'هذا الرمز مستخدم'});
-teachers.push({name:b.name,code:b.code,pass:b.pass,subject:b.subject||'',gender:b.gender||'ذكر',fails:0,locked:false,photo:''});
+teachers.push({name:b.name,code:b.code,pass:b.pass,subjects:b.subjects,gender:b.gender||'ذكر',fails:0,locked:false,photo:''});
 return send(res,200,{ok:1});}
 if(path=='/api/teachers/edit'){if(!isAdmin(req))return send(res,403,{error:'للمدير فقط'});
 let b=await body(req),t=teachers.find(x=>x.code==b.oldCode);
 if(!t)return send(res,404,{error:'المدرس غير موجود'});
 if(b.code!=b.oldCode&&(b.code=='admin'||teachers.some(x=>x.code==b.code)))
 return send(res,400,{error:'الرمز الجديد مستخدم'});
-t.name=b.name;t.code=String(b.code);t.subject=b.subject||t.subject;
+t.name=b.name;t.code=String(b.code);
+if(b.subjects&&b.subjects.length)t.subjects=b.subjects;
 t.gender=b.gender||t.gender;if(b.pass)t.pass=String(b.pass);
 return send(res,200,{ok:1});}
 if(path=='/api/teachers/del'){if(!isAdmin(req))return send(res,403,{error:'للمدير فقط'});
@@ -89,12 +96,14 @@ if(!st)return send(res,404,{error:'الطالب غير موجود'});st.photo=b.
 return send(res,200,{ok:1});}
 if(path=='/api/qs'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req);
+if(!canSubject(req,b.subject))return send(res,403,{error:'هذه المادة ليست من موادك'});
 if(!b.t||!b.o||b.o.some(x=>!x))return send(res,400,{error:'املأ السؤال والخيارات الأربعة'});
 qs.push({id:qid++,grade:+b.grade,subject:b.subject,t:b.t,o:b.o,c:+b.c});
 return send(res,200,{ok:1});}
 if(path=='/api/qs/edit'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req),q=qs.find(x=>x.id==b.id);
 if(!q)return send(res,404,{error:'السؤال غير موجود'});
+if(!canSubject(req,b.subject))return send(res,403,{error:'هذه المادة ليست من موادك'});
 if(!b.t||b.o.some(x=>!x))return send(res,400,{error:'املأ السؤال والخيارات'});
 q.grade=+b.grade;q.subject=b.subject;q.t=b.t;q.o=b.o;q.c=+b.c;
 return send(res,200,{ok:1});}
@@ -103,28 +112,39 @@ let b=await body(req);qs=qs.filter(q=>q.id!=b.id);
 return send(res,200,{ok:1});}
 if(path=='/api/create'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req);
+if(!canSubject(req,b.subject))return send(res,403,{error:'هذه المادة ليست من موادك'});
 let list=qs.filter(q=>q.grade==b.grade&&q.subject==b.subject);
 if(!list.length)return send(res,400,{error:'لا توجد أسئلة لهذا الصف والمادة، أضف سؤالًا أولًا'});
 let pin;do{pin=String(100000+Math.floor(Math.random()*900000));}while(quizzes[pin]);
-quizzes[pin]={title:b.title||'مسابقة',grade:+b.grade,subject:b.subject,qs:list,i:0,st:'lobby',pl:{},saved:false};
+quizzes[pin]={title:b.title||'مسابقة',grade:+b.grade,subject:b.subject,qs:list,i:0,st:'lobby',
+time:+b.time||0,qStart:0,pl:{},banned:{},kicked:{},saved:false};
 return send(res,200,{pin});}
-let m=path.match(/^\/api\/z\/(\d+)\/(state|join|start|next|answer)$/);
+let m=path.match(/^\/api\/z\/(\d+)\/(state|join|start|next|answer|kick)$/);
 if(m){let z=quizzes[m[1]],a=m[2];if(!z)return send(res,404,{error:'رمز المسابقة غير صحيح'});
 let players=Object.values(z.pl).map(p=>({name:p.name,code:p.code,score:p.score}));
-if(a=='state'){let q=z.qs[z.i];
+if(a=='state'){let q=z.qs[z.i],myPid=url.searchParams.get('pid')||'';
+let remain=z.time&&z.st=='q'?Math.max(0,Math.ceil(z.time-(Date.now()-z.qStart)/1000)):null;
 return send(res,200,{title:z.title,grade:z.grade,subject:z.subject,st:z.st,i:z.i,total:z.qs.length,players:players,
+kicked:!!z.kicked[myPid],time:z.time,remain:remain,
 done:Object.values(z.pl).filter(p=>p.a[z.i]!==undefined).length,
 q:z.st=='q'?{t:q.t,o:q.o}:null});}
 if(a=='join'){let s=auth(req);
 if(!s||s.role!='student')return send(res,403,{error:'سجّل دخولك كطالب أولًا'});
+if(z.banned[s.code])return send(res,403,{error:'تم طردك من هذه المسابقة، لا يمكنك الانضمام من جديد'});
 let old=Object.keys(z.pl).find(k=>z.pl[k].code==s.code);
 if(old)return send(res,200,{pid:old});
 let pid=C.randomBytes(8).toString('hex');
 z.pl[pid]={name:s.name,code:s.code,score:0,a:{}};
 return send(res,200,{pid});}
+if(a=='kick'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
+let b=await body(req);
+let pid=Object.keys(z.pl).find(k=>z.pl[k].code==b.code);
+if(pid){delete z.pl[pid];z.kicked[pid]=1;}
+z.banned[b.code]=1;
+return send(res,200,{ok:1});}
 if(a=='start'||a=='next'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
-if(a=='start')z.st='q';
-else if(z.i+1<z.qs.length)z.i++;
+if(a=='start'){z.st='q';z.qStart=Date.now();}
+else if(z.i+1<z.qs.length){z.i++;z.qStart=Date.now();}
 else{z.st='end';
 if(!z.saved){z.saved=true;
 results.unshift({title:z.title,grade:z.grade,subject:z.subject,
@@ -132,7 +152,10 @@ date:new Date().toLocaleString('ar'),players:players.slice().sort((x,y)=>y.score
 return send(res,200,{ok:1});}
 if(a=='answer'){let b=await body(req),p=z.pl[b.pid];
 if(!p||z.st!='q'||p.a[z.i]!==undefined)return send(res,400,{error:'لا يمكن الإجابة الآن'});
-p.a[z.i]=b.choice;let ok=b.choice==z.qs[z.i].c;if(ok)p.score+=1000;
-return send(res,200,{ok:ok});}}
+let elapsed=(Date.now()-z.qStart)/1000;
+if(z.time&&elapsed>z.time)return send(res,400,{error:'انتهى وقت هذا السؤال'});
+p.a[z.i]=b.choice;let ok=b.choice==z.qs[z.i].c,pts=0;
+if(ok){pts=z.time?Math.round(500+500*Math.max(0,(z.time-elapsed)/z.time)):1000;p.score+=pts;}
+return send(res,200,{ok:ok,pts:pts});}}
 send(res,404,{error:'غير موجود'});});
 S.listen(P,()=>console.log('Running on '+P));
