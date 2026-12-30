@@ -1,11 +1,13 @@
 const H=require('http'),C=require('crypto'),P=process.env.PORT||3000;
 const page=require('./page');
-const ses={},quizzes={},results=[];let qid=4;
+const ses={},quizzes={},results=[];let qid=4,hwid=1;
+let subjList=['رياضيات','لغة عربية','قرآن كريم','علوم','لغة إنجليزية','اجتماعيات'];
 let teachers=[{name:'مدرس تجريبي',code:'teacher1',pass:'1234',subjects:['رياضيات','علوم'],gender:'ذكر',fails:0,locked:false,photo:''}];
 let students=[{name:'طالب تجريبي',code:'1001',pass:'1234',grade:1,fails:0,locked:false,photo:''}];
 let qs=[{id:1,grade:1,subject:'رياضيات',t:'كم ناتج 2 + 3؟',o:['4','5','6','7'],c:1},
 {id:2,grade:1,subject:'لغة عربية',t:'ما أول حرف في كلمة كتاب؟',o:['ب','ت','ك','ا'],c:2},
 {id:3,grade:1,subject:'قرآن كريم',t:'ما أول سورة في المصحف؟',o:['البقرة','الفاتحة','الإخلاص','الفلق'],c:1}];
+let homeworks=[];
 function send(r,code,d,type){r.writeHead(code,{'Content-Type':type||'application/json; charset=utf-8'});r.end(type?d:JSON.stringify(d));}
 function body(req){return new Promise(f=>{let d='';req.on('data',c=>d+=c);req.on('end',()=>{try{f(JSON.parse(d||'{}'))}catch(e){f({})}});});}
 function auth(req){return ses[(req.headers.authorization||'').replace('Bearer ','')]||null;}
@@ -36,10 +38,21 @@ let t=C.randomBytes(16).toString('hex');ses[t]=user;
 return send(res,200,{token:t,role:user.role,name:user.name});}
 if(path=='/api/data'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let s=auth(req);
-return send(res,200,{role:s.role,name:s.name,mySubjects:mySubjects(req),
+return send(res,200,{role:s.role,name:s.name,mySubjects:mySubjects(req),subjects:subjList,
 teachers:s.role=='admin'?teachers.map(t=>({name:t.name,code:t.code,subjects:t.subjects,pass:t.pass,photo:t.photo||'',gender:t.gender||'ذكر',locked:!!t.locked,fails:t.fails||0})):[],
 students:students.map(x=>({name:x.name,code:x.code,grade:x.grade,pass:x.pass,photo:x.photo||'',locked:!!x.locked,fails:x.fails||0})),
-questions:qs,results:results});}
+questions:qs,results:results,
+homeworks:homeworks.filter(h=>s.role=='admin'||h.teacherCode==s.code)});}
+if(path=='/api/subjects'){if(!isAdmin(req))return send(res,403,{error:'إضافة المواد للمدير فقط'});
+let b=await body(req),name=String(b.name||'').trim();
+if(!name)return send(res,400,{error:'اكتب اسم المادة'});
+if(subjList.includes(name))return send(res,400,{error:'هذه المادة موجودة أصلًا'});
+subjList.push(name);return send(res,200,{ok:1});}
+if(path=='/api/subjects/del'){if(!isAdmin(req))return send(res,403,{error:'حذف المواد للمدير فقط'});
+let b=await body(req);
+if(qs.some(q=>q.subject==b.name))return send(res,400,{error:'لا يمكن حذف مادة عليها أسئلة، احذف أسئلتها أولًا'});
+if(teachers.some(t=>t.subjects.includes(b.name)))return send(res,400,{error:'لا يمكن حذف مادة مسندة لمدرس، عدّل مواد المدرس أولًا'});
+subjList=subjList.filter(s=>s!=b.name);return send(res,200,{ok:1});}
 if(path=='/api/teachers'){if(!isAdmin(req))return send(res,403,{error:'للمدير فقط'});
 let b=await body(req);
 if(!b.name||!b.code||!b.pass)return send(res,400,{error:'املأ اسم المدرس ورمزه وكلمة مروره'});
@@ -109,6 +122,45 @@ q.grade=+b.grade;q.subject=b.subject;q.t=b.t;q.o=b.o;q.c=+b.c;
 return send(res,200,{ok:1});}
 if(path=='/api/qs/del'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req);qs=qs.filter(q=>q.id!=b.id);
+return send(res,200,{ok:1});}
+if(path=='/api/homework'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
+let b=await body(req),s=auth(req);
+if(!canSubject(req,b.subject))return send(res,403,{error:'هذه المادة ليست من موادك'});
+if(!b.title||!b.question)return send(res,400,{error:'املأ عنوان الواجب ونص السؤال'});
+homeworks.unshift({id:hwid++,title:b.title,subject:b.subject,grade:+b.grade||1,
+question:b.question,deadline:b.deadline||'',teacherCode:s.code,teacherName:s.name,answers:{}});
+return send(res,200,{ok:1});}
+if(path=='/api/homework/del'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
+let b=await body(req),s=auth(req);
+homeworks=homeworks.filter(h=>!(h.id==b.id&&(s.role=='admin'||h.teacherCode==s.code)));
+return send(res,200,{ok:1});}
+if(path=='/api/homework/grade'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
+let b=await body(req),s=auth(req);
+let h=homeworks.find(x=>x.id==b.id);
+if(!h)return send(res,404,{error:'الواجب غير موجود'});
+if(s.role!='admin'&&h.teacherCode!=s.code)return send(res,403,{error:'هذا الواجب لمدرس آخر'});
+let a=h.answers[b.code];
+if(!a)return send(res,404,{error:'إجابة الطالب غير موجودة'});
+a.score=b.score;a.feedback=b.feedback||'';
+return send(res,200,{ok:1});}
+if(path=='/api/myhomework'){let s=auth(req);
+if(!s||s.role!='student')return send(res,403,{error:'للطالب فقط'});
+return send(res,200,{homeworks:homeworks.filter(h=>h.grade==s.grade)
+.map(h=>({id:h.id,title:h.title,subject:h.subject,grade:h.grade,question:h.question,
+deadline:h.deadline,teacherName:h.teacherName,mine:h.answers[s.code]||null}))});}
+if(path=='/api/homework/answer'){let s=auth(req);
+if(!s||s.role!='student')return send(res,403,{error:'للطالب فقط'});
+let b=await body(req);
+let h=homeworks.find(x=>x.id==b.id);
+if(!h||h.grade!=s.grade)return send(res,404,{error:'الواجب غير موجود لصفك'});
+if(h.deadline&&Date.now()>new Date(h.deadline).getTime())
+return send(res,400,{error:'انتهى موعد تسليم هذا الواجب'});
+if(!String(b.text||'').trim())return send(res,400,{error:'اكتب إجابتك أولًا'});
+let old=h.answers[s.code];
+if(old&&old.score!==null&&old.score!==undefined&&old.score!=='')
+return send(res,400,{error:'تم تصحيح إجابتك، لا يمكن تعديلها'});
+h.answers[s.code]={name:s.name,text:String(b.text).trim(),
+at:new Date().toLocaleString('ar'),score:null,feedback:''};
 return send(res,200,{ok:1});}
 if(path=='/api/create'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req);
