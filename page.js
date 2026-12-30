@@ -1,61 +1,163 @@
-module.exports=`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Bin Salem Quiz</title>
-<style>body{font-family:Tahoma;background:#f0f4ff;padding:14px}.card{background:#fff;border-radius:16px;padding:18px;max-width:640px;margin:auto}
-h1,h2{color:#2b4acb;text-align:center}input,select{width:100%;padding:11px;margin:5px 0;border:1px solid #ccd;border-radius:10px;box-sizing:border-box}
-button{background:#2b4acb;color:#fff;border:0;padding:12px;border-radius:10px;width:100%;margin:5px 0;font-size:15px}
-.green{background:#1da851}.orange{background:#f08c00}.red{background:#d33}.opt{background:#eef2ff;color:#123;text-align:right}
-.pin{font-size:40px;text-align:center;font-weight:bold;color:#2b4acb;letter-spacing:5px}.msg{text-align:center;font-size:17px}
-table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #eee;text-align:right;font-size:14px}
-.small{width:auto;padding:6px 12px;font-size:13px}img.qr{display:block;margin:10px auto}</style></head>
-<body><div class="card" id="app"></div><script>
-let tok=localStorage.t||'',role=localStorage.r||'',myname=localStorage.n||'',pin='',pid='',tm=null,ans=-1;
-let pinParam=new URLSearchParams(location.search).get('pin')||'';
-const GR=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع'];
-const SUB=['قرآن كريم','تربية إسلامية','لغة عربية','لغة إنجليزية','رياضيات','علوم','اجتماعيات','حاسوب'];
-const app=document.getElementById('app');
-function gradeOpts(sel){return GR.map((g,i)=>'<option value='+(i+1)+(sel==i+1?' selected':'')+'>الصف '+g+'</option>').join('');}
-function subOpts(sel){return SUB.map(s=>'<option'+(sel==s?' selected':'')+'>'+s+'</option>').join('');}
-async function api(p,m,d){let r=await fetch(p,{method:m||'GET',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:d?JSON.stringify(d):undefined});return r.json();}
-function login(){app.innerHTML='<h1>🏆 Bin Salem Quiz</h1><p class=msg>'+(pinParam?'امسحت رمز مسابقة، سجّل دخولك للانضمام':'تسجيل الدخول')+'</p><input id=u placeholder="رمز الطالب أو admin"><input id=p type=password placeholder="كلمة المرور"><button onclick=doLogin()>دخول</button>';}
-async function doLogin(){let r=await api('/api/login','POST',{u:u.value.trim(),p:p.value});if(r.error)return alert(r.error);
-tok=r.token;role=r.role;myname=r.name;localStorage.t=tok;localStorage.r=role;localStorage.n=myname;
-role=='admin'?admin():student();}
-async function admin(){let d=await api('/api/data');if(d.error)return login();
-let st=d.students.map(s=>'<tr><td>'+s.name+'</td><td>'+s.code+'</td><td>'+GR[s.grade-1]+'</td><td><button class="red small" onclick="delStudent(\\''+s.code+'\\')">حذف</button></td></tr>').join('');
-let qq=d.questions.map((q,i)=>'<tr><td>'+q.t+'</td><td>'+GR[q.grade-1]+'</td><td>'+q.subject+'</td><td><button class="red small" onclick=delQ('+q.id+')>حذف</button></td></tr>').join('');
-app.innerHTML='<h1>لوحة التحكم</h1><h2>الطلاب ('+d.students.length+')</h2><table><tr><th>الاسم</th><th>الرمز</th><th>الصف</th><th></th></tr>'+st+'</table>'
-+'<input id=sn placeholder="اسم الطالب"><input id=sc placeholder="رمز الطالب (مثال: 1001)"><input id=sp placeholder="كلمة مرور الطالب"><select id=sg>'+gradeOpts(1)+'</select><button onclick=addStudent()>إضافة طالب</button>'
-+'<h2>بنك الأسئلة ('+d.questions.length+')</h2><table><tr><th>السؤال</th><th>الصف</th><th>المادة</th><th></th></tr>'+qq+'</table>'
-+'<select id=qg>'+gradeOpts(1)+'</select><select id=qsub>'+subOpts()+'</select><input id=qt placeholder="نص السؤال">'
-+'<input id=o0 placeholder="الخيار الأول"><input id=o1 placeholder="الخيار الثاني"><input id=o2 placeholder="الخيار الثالث"><input id=o3 placeholder="الخيار الرابع">'
-+'<select id=qc><option value=0>الصح: الأول</option><option value=1>الصح: الثاني</option><option value=2>الصح: الثالث</option><option value=3>الصح: الرابع</option></select><button onclick=addQ()>إضافة سؤال</button>'
-+'<h2>إنشاء مسابقة مباشرة</h2><select id=cg>'+gradeOpts(1)+'</select><select id=csub>'+subOpts()+'</select><input id=title value="مسابقة اليوم">'
-+'<button class=green onclick=create()>إنشاء المسابقة وإظهار QR</button><button class=orange onclick=out()>خروج</button>';}
-async function addStudent(){let r=await api('/api/students','POST',{name:sn.value.trim(),code:sc.value.trim(),pass:sp.value,grade:+sg.value});if(r.error)return alert(r.error);admin();}
-async function delStudent(code){if(!confirm('حذف هذا الطالب؟'))return;await api('/api/students/del','POST',{code:code});admin();}
-async function addQ(){let r=await api('/api/qs','POST',{grade:+qg.value,subject:qsub.value,t:qt.value,o:[o0.value,o1.value,o2.value,o3.value],c:+qc.value});if(r.error)return alert(r.error);admin();}
-async function delQ(id){if(!confirm('حذف هذا السؤال؟'))return;await api('/api/qs/del','POST',{id:id});admin();}
-async function create(){let r=await api('/api/create','POST',{grade:+cg.value,subject:csub.value,title:title.value});if(r.error)return alert(r.error);pin=r.pin;host();}
-function board(pl){return '<h2>🏆 الترتيب</h2><table>'+pl.slice().sort((a,b)=>b.score-a.score).map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+x.name+'</td><td>'+x.score+'</td></tr>').join('')+'</table>';}
-function host(){clearInterval(tm);let link=location.origin+'/?pin='+pin;
-let qr='https://api.qrserver.com/v1/create-qr-code/?size=220x220&data='+encodeURIComponent(link);
-let draw=async()=>{let s=await api('/api/z/'+pin+'/state');let h='<h1>'+s.title+'</h1><p class=msg>الصف '+GR[s.grade-1]+' - '+s.subject+'</p>';
-if(s.st=='lobby')h+='<p class=msg>امسح الرمز للدخول</p><img class=qr src="'+qr+'"><div class=pin>'+pin+'</div>';
-h+='<p class=msg>المنضمون: '+s.players.length+'</p>';
-if(s.st=='lobby')h+='<button class=green onclick="act(\\'start\\')">بدء المسابقة</button>';
-if(s.st=='q')h+='<h2>السؤال '+(s.i+1)+' من '+s.total+'</h2><p class=msg>'+s.q.t+'</p><p class=msg>أجاب '+s.done+' من '+s.players.length+'</p><button onclick="act(\\'next\\')">'+(s.i+1<s.total?'التالي':'إنهاء وعرض الترتيب')+'</button>';
-if(s.st=='end')h+=board(s.players)+'<button onclick=admin()>عودة للوحة التحكم</button>';app.innerHTML=h;};draw();tm=setInterval(draw,2000);}
-async function act(a){await api('/api/z/'+pin+'/'+a,'POST',{});host();}
-function student(){app.innerHTML='<h1>أهلًا '+myname+'</h1>'+(pinParam
-?'<p class=msg>مسابقة رقم '+pinParam+'</p><button class=green onclick="join(\\''+pinParam+'\\')">انضمام للمسابقة</button>'
-:'<input id=pn placeholder="رمز المسابقة" inputmode=numeric><button class=green onclick=join(pn.value.trim())>انضمام</button>')
-+'<button class=orange onclick=out()>خروج</button>';}
-async function join(p){pin=p;let r=await api('/api/z/'+pin+'/join','POST',{});if(r.error)return alert(r.error);pid=r.pid;ans=-1;play();}
-function play(){clearInterval(tm);let draw=async()=>{let s=await api('/api/z/'+pin+'/state');if(s.error){clearInterval(tm);return student();}
-if(s.st=='lobby')app.innerHTML='<h1>'+s.title+'</h1><p class=msg>⏳ بانتظار البدء... المنضمون: '+s.players.length+'</p>';
-else if(s.st=='q'){if(ans==s.i)return;app.innerHTML='<h2>السؤال '+(s.i+1)+' من '+s.total+'</h2><p class=msg>'+s.q.t+'</p>'+s.q.o.map((o,i)=>'<button class=opt onclick="answer('+i+','+s.i+')">'+o+'</button>').join('');}
-else{clearInterval(tm);app.innerHTML=board(s.players)+'<button onclick=student()>عودة</button>';}};draw();tm=setInterval(draw,1500);}
-async function answer(i,idx){ans=idx;let r=await api('/api/z/'+pin+'/answer','POST',{pid:pid,choice:i});app.innerHTML='<p class=msg>'+(r.ok?'🎉 صحيحة! +1000':'❌ خاطئة')+'<br>بانتظار التالي...</p>';}
-function out(){localStorage.clear();tok='';clearInterval(tm);login();}
-tok&&role=='admin'?admin():tok?student():login();
-</script></body></html>`;
+module.exports=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bin Salem Quiz</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>
+<style>body{font-family:sans-serif;background:#46178f;color:#fff;margin:0;padding:16px;text-align:center}
+.box{background:#fff;color:#222;border-radius:14px;padding:18px;max-width:560px;margin:14px auto;text-align:right}
+input,select,button{width:100%;padding:13px;margin:6px 0;font-size:17px;border-radius:9px;box-sizing:border-box}
+button{background:#26890c;color:#fff;border:0;font-weight:bold;cursor:pointer}
+.dark{background:#333}.red{background:#e21b3c}.blue{background:#1368ce}.gray{background:#888}
+.role{display:flex;gap:8px}.role button{background:#ddd;color:#333}.role button.on{background:#1368ce;color:#fff}
+.opt{color:#fff;text-align:right}.o0{background:#e21b3c}.o1{background:#1368ce}.o2{background:#d89e00}.o3{background:#26890c}
+.row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding:8px 0;gap:6px}
+.row button{width:auto;padding:7px 12px;font-size:14px;margin:0}
+#qr{display:flex;justify-content:center;margin:12px}
+table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:8px;text-align:center}
+@media print{body{background:#fff}.noprint{display:none}}</style></head>
+<body><h1>🏆 Bin Salem Quiz</h1><div id="app"></div>
+<script>
+let app=document.getElementById('app'),tok=localStorage.tok||'',role=localStorage.role||'',
+myName=localStorage.myName||'',D=null,tm=null,pin='',pid='',answered=-1,loginRole='admin';
+const grades=['الأول','الثاني','الثالث','الرابع','الخامس','السادس','السابع','الثامن','التاسع'];
+const subjects=['رياضيات','لغة عربية','قرآن كريم','علوم','لغة إنجليزية','اجتماعيات'];
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+async function api(p,m,b){let r=await fetch(p,{method:m||'GET',
+headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},
+body:b?JSON.stringify(b):undefined});let d=await r.json().catch(()=>({}));
+if(!r.ok)throw new Error(d.error||'حدث خطأ');return d;}
+function gradeOpts(sel){return grades.map((g,i)=>'<option value="'+(i+1)+'"'+(sel==i+1?' selected':'')+'>الصف '+g+'</option>').join('');}
+function subjOpts(sel){return subjects.map(s=>'<option'+(sel==s?' selected':'')+'>'+s+'</option>').join('');}
+function loginView(){clearInterval(tm);
+let names={admin:'مدير',teacher:'مدرس',student:'طالب'};
+app.innerHTML='<div class="box"><h2>تسجيل الدخول</h2><div class="role">'+
+Object.keys(names).map(r=>'<button class="'+(loginRole==r?'on':'')+'" onclick="loginRole=\\''+r+'\\';loginView()">'+names[r]+'</button>').join('')+
+'</div><input id="u" placeholder="الرمز"><input id="p" type="password" placeholder="كلمة المرور">'+
+'<button onclick="doLogin()">دخول</button></div>';}
+async function doLogin(){try{let d=await api('/api/login','POST',
+{u:u.value.trim(),p:p.value,role:loginRole});
+tok=d.token;role=d.role;myName=d.name;
+localStorage.tok=tok;localStorage.role=role;localStorage.myName=myName;
+let q=new URLSearchParams(location.search).get('pin');
+if(role=='student'){studentHome();if(q){document.getElementById('pin').value=q;join();}}
+else staff();}catch(e){alert(e.message);}}
+function logout(){tok='';role='';localStorage.clear();history.replaceState({},'',location.pathname);loginView();}
+async function staff(){clearInterval(tm);
+try{D=await api('/api/data');}catch(e){return loginView();}
+let h='<div class="box"><h2>'+(role=='admin'?'لوحة المدير':'لوحة المدرس')+' - '+esc(myName)+'</h2>'+
+'<button class="red" onclick="logout()">خروج</button></div>';
+if(role=='admin'){h+='<div class="box"><h3>المدرسون ('+D.teachers.length+')</h3>'+
+D.teachers.map(t=>'<div class="row"><span>'+esc(t.name)+' - '+esc(t.code)+' - '+esc(t.subject)+'</span>'+
+'<button class="red" onclick="delTeacher(\\''+t.code+'\\')">حذف</button></div>').join('')+
+'<input id="tn" placeholder="اسم المدرس"><input id="tc" placeholder="رمز المدرس">'+
+'<input id="tp" placeholder="كلمة مرور المدرس"><select id="ts">'+subjOpts()+'</select>'+
+'<button onclick="addTeacher()">إضافة مدرس</button></div>';}
+h+='<div class="box"><h3>الطلاب ('+D.students.length+')</h3>'+
+D.students.map((s,i)=>'<div class="row"><span>'+esc(s.name)+' - '+esc(s.code)+' - الصف '+grades[s.grade-1]+'</span><span>'+
+'<button class="blue" onclick="editStudent('+i+')">تعديل</button> '+
+(role=='admin'?'<button class="red" onclick="delStudent(\\''+s.code+'\\')">حذف</button>':'')+'</span></div>').join('')+
+'<input id="sn" placeholder="اسم الطالب"><input id="sc" placeholder="رمز الطالب">'+
+'<input id="sp" placeholder="كلمة مرور الطالب"><select id="sg">'+gradeOpts(1)+'</select>'+
+'<button onclick="addStudent()">إضافة طالب</button>'+
+'<p>استيراد من إكسل: أعمدة الاسم، الرمز، كلمة المرور، الصف</p>'+
+'<input type="file" accept=".xlsx,.xls,.csv" onchange="importExcel(this)"></div>';
+h+='<div class="box"><h3>الأسئلة ('+D.questions.length+')</h3>'+
+D.questions.map((q,i)=>'<div class="row"><span>الصف '+grades[q.grade-1]+' - '+esc(q.subject)+': '+esc(q.t)+'</span><span>'+
+'<button class="blue" onclick="editQ('+i+')">تعديل</button> '+
+'<button class="red" onclick="delQ('+q.id+')">حذف</button></span></div>').join('')+
+'<select id="qg">'+gradeOpts(1)+'</select><select id="qs2">'+subjOpts()+'</select>'+
+'<input id="qt" placeholder="نص السؤال">'+
+[0,1,2,3].map(i=>'<input id="qo'+i+'" placeholder="الخيار '+(i+1)+'">').join('')+
+'<select id="qc">'+[0,1,2,3].map(i=>'<option value="'+i+'">الإجابة الصحيحة: الخيار '+(i+1)+'</option>').join('')+'</select>'+
+'<button onclick="addQ()">حفظ السؤال</button></div>';
+h+='<div class="box"><h3>إنشاء مسابقة</h3><input id="ct" placeholder="عنوان المسابقة">'+
+'<select id="cg">'+gradeOpts(1)+'</select><select id="cs">'+subjOpts()+'</select>'+
+'<button class="dark" onclick="createQuiz()">إنشاء المسابقة وإظهار QR</button></div>';
+h+='<div class="box"><h3>النتائج المحفوظة ('+D.results.length+')</h3>'+
+(D.results.length?D.results.map((r,i)=>'<div class="row"><span>'+esc(r.title)+' - الصف '+grades[r.grade-1]+' - '+esc(r.subject)+'<br>'+esc(r.date)+'</span>'+
+'<button class="blue" onclick="showResult('+i+')">عرض / PDF</button></div>').join(''):'لا توجد نتائج بعد')+'</div>';
+app.innerHTML=h;}
+async function addTeacher(){try{await api('/api/teachers','POST',
+{name:tn.value,code:tc.value.trim(),pass:tp.value,subject:ts.value});staff();}catch(e){alert(e.message);}}
+async function delTeacher(c){if(confirm('حذف هذا المدرس؟')){await api('/api/teachers/del','POST',{code:c});staff();}}
+async function addStudent(){try{await api('/api/students','POST',
+{name:sn.value,code:sc.value.trim(),pass:sp.value,grade:sg.value});staff();}catch(e){alert(e.message);}}
+async function editStudent(i){let s=D.students[i];
+let name=prompt('اسم الطالب',s.name);if(name===null)return;
+let code=prompt('رمز الطالب',s.code);if(code===null)return;
+let grade=prompt('الصف من 1 إلى 9',s.grade);if(grade===null)return;
+let pass=prompt('كلمة مرور جديدة، أو اتركها فارغة للإبقاء على الحالية','');if(pass===null)return;
+try{await api('/api/students/edit','POST',{oldCode:s.code,name:name,code:code.trim(),grade:grade,pass:pass});
+alert('تم حفظ التعديل');staff();}catch(e){alert(e.message);}}
+async function delStudent(c){if(confirm('حذف هذا الطالب؟')){await api('/api/students/del','POST',{code:c});staff();}}
+function importExcel(inp){let f=inp.files[0];if(!f)return;
+let rd=new FileReader();
+rd.onload=async e=>{try{let wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+let rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+let list=rows.map(r=>{let g=String(r['الصف']||r.grade||'1');
+let gi=grades.findIndex(x=>g.includes(x))+1;
+return{name:r['الاسم']||r.name||'',code:r['الرمز']||r.code||'',
+pass:r['كلمة المرور']||r.pass||r.password||'',grade:parseInt(g)||gi||1};});
+let d=await api('/api/students/import','POST',{list:list});
+alert('تمت إضافة '+d.added+' طالبًا، وتم تخطي '+d.skipped);staff();
+}catch(err){alert('تعذر قراءة الملف: '+err.message);}};
+rd.readAsArrayBuffer(f);}
+async function addQ(){try{await api('/api/qs','POST',{grade:qg.value,subject:qs2.value,t:qt.value,
+o:[qo0.value,qo1.value,qo2.value,qo3.value],c:qc.value});staff();}catch(e){alert(e.message);}}
+async function editQ(i){let q=D.questions[i];
+let t=prompt('نص السؤال',q.t);if(t===null)return;
+let o=[];for(let k=0;k<4;k++){let v=prompt('الخيار '+(k+1),q.o[k]);if(v===null)return;o.push(v);}
+let c=prompt('رقم الإجابة الصحيحة من 1 إلى 4',q.c+1);if(c===null)return;
+let grade=prompt('الصف من 1 إلى 9',q.grade);if(grade===null)return;
+let subject=prompt('المادة',q.subject);if(subject===null)return;
+try{await api('/api/qs/edit','POST',{id:q.id,t:t,o:o,c:+c-1,grade:grade,subject:subject});
+alert('تم حفظ التعديل');staff();}catch(e){alert(e.message);}}
+async function delQ(id){if(confirm('حذف هذا السؤال؟')){await api('/api/qs/del','POST',{id:id});staff();}}
+function showResult(i){let r=D.results[i];
+app.innerHTML='<div class="box"><h2>'+esc(r.title)+'</h2>'+
+'<p>الصف '+grades[r.grade-1]+' - '+esc(r.subject)+'<br>'+esc(r.date)+'</p>'+
+'<table><tr><th>الترتيب</th><th>الطالب</th><th>الرمز</th><th>النقاط</th></tr>'+
+r.players.map((p,k)=>'<tr><td>'+(k+1)+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.code)+'</td><td>'+p.score+'</td></tr>').join('')+
+'</table><button class="noprint blue" onclick="window.print()">طباعة / حفظ PDF</button>'+
+'<button class="noprint gray" onclick="staff()">عودة للوحة التحكم</button></div>';}
+async function createQuiz(){try{let d=await api('/api/create','POST',
+{title:ct.value,grade:cg.value,subject:cs.value});pin=d.pin;host();}catch(e){alert(e.message);}}
+function board(pl){return pl.slice().sort((a,b)=>b.score-a.score)
+.map((p,i)=>'<div class="row"><span>'+(i+1)+'. '+esc(p.name)+'</span><b>'+p.score+'</b></div>').join('');}
+function host(){clearInterval(tm);hostDraw();tm=setInterval(hostDraw,2000);}
+async function hostDraw(){try{let s=await api('/api/z/'+pin+'/state');let h='<div class="box">';
+if(s.st=='lobby'){h+='<h2>'+esc(s.title)+'</h2><p>رمز المسابقة:</p><h1>'+pin+'</h1><div id="qr"></div>'+
+'<p>المنضمون: '+s.players.length+'</p>'+s.players.map(p=>'<div class="row"><span>'+esc(p.name)+'</span></div>').join('')+
+'<button onclick="act(\\'start\\')">بدء المسابقة</button>';}
+else if(s.st=='q'){h+='<p>السؤال '+(s.i+1)+' من '+s.total+' - أجاب '+s.done+' من '+s.players.length+'</p>'+
+'<h2>'+esc(s.q.t)+'</h2>'+s.q.o.map((o,i)=>'<button class="opt o'+i+'">'+esc(o)+'</button>').join('')+
+'<button class="dark" onclick="act(\\'next\\')">'+(s.i+1<s.total?'السؤال التالي':'إنهاء وعرض الترتيب')+'</button>';}
+else h+='<h2>🏆 الترتيب النهائي</h2>'+board(s.players)+
+'<button onclick="clearInterval(tm);staff()">عودة للوحة التحكم</button>';
+app.innerHTML=h+'</div>';
+if(s.st=='lobby')new QRCode(document.getElementById('qr'),
+{text:location.origin+'/?pin='+pin,width:200,height:200});
+}catch(e){clearInterval(tm);alert(e.message);staff();}}
+async function act(a){await api('/api/z/'+pin+'/'+a,'POST',{});hostDraw();}
+function studentHome(){clearInterval(tm);
+app.innerHTML='<div class="box"><h2>أهلًا '+esc(myName)+'</h2>'+
+'<input id="pin" inputmode="numeric" placeholder="رمز المسابقة">'+
+'<button onclick="join()">انضمام للمسابقة</button>'+
+'<button class="red" onclick="logout()">خروج</button></div>';}
+async function join(){pin=document.getElementById('pin').value.trim();
+try{let d=await api('/api/z/'+pin+'/join','POST',{});pid=d.pid;answered=-1;
+clearInterval(tm);draw();tm=setInterval(draw,2000);}catch(e){alert(e.message);}}
+async function draw(){try{let s=await api('/api/z/'+pin+'/state');let h='<div class="box">';
+if(s.st=='lobby')h+='<h2>'+esc(s.title)+'</h2><p>بانتظار البدء... المنضمون: '+s.players.length+'</p>';
+else if(s.st=='q'){if(answered==s.i)h+='<h2>تم استلام إجابتك ✅</h2><p>بانتظار السؤال التالي...</p>';
+else h+='<p>السؤال '+(s.i+1)+' من '+s.total+'</p><h2>'+esc(s.q.t)+'</h2>'+
+s.q.o.map((o,i)=>'<button class="opt o'+i+'" onclick="answer('+i+','+s.i+')">'+esc(o)+'</button>').join('');}
+else{clearInterval(tm);h+='<h2>🏆 الترتيب النهائي</h2>'+board(s.players)+
+'<button onclick="studentHome()">عودة</button>';}
+app.innerHTML=h+'</div>';}catch(e){clearInterval(tm);alert(e.message);studentHome();}}
+async function answer(i,qi){try{let d=await api('/api/z/'+pin+'/answer','POST',{pid:pid,choice:i});
+answered=qi;alert(d.ok?'إجابة صحيحة 🎉 +1000':'إجابة خاطئة');draw();}catch(e){alert(e.message);}}
+if(tok&&role=='student')studentHome();
+else if(tok&&(role=='admin'||role=='teacher'))staff();
+else loginView();
+<\/script></body></html>`;
