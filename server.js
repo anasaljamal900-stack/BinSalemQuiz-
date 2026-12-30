@@ -96,7 +96,7 @@ if(path=='/api/qs/edit'){if(!isStaff(req))return send(res,403,{error:'للمدي
 let b=await body(req),q=qs.find(x=>x.id==b.id);
 if(!q)return send(res,404,{error:'السؤال غير موجود'});
 if(!b.t||b.o.some(x=>!x))return send(res,400,{error:'املأ السؤال والخيارات'});
-q.grade=+b.grade;q.subject=b.subject;q.t=b.t;q.o=b.o;q.c:+b.c;
+q.grade=+b.grade;q.subject=b.subject;q.t=b.t;q.o=b.o;q.c=+b.c;
 return send(res,200,{ok:1});}
 if(path=='/api/qs/del'){if(!isStaff(req))return send(res,403,{error:'للمدير والمدرس فقط'});
 let b=await body(req);qs=qs.filter(q=>q.id!=b.id);
