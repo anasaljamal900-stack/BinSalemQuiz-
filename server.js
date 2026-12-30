@@ -18,8 +18,46 @@ if(!s||s.role!='teacher')return null;
 let t=teachers.find(x=>x.code==s.code);return t?t.subjects:[];}
 function canSubject(req,subject){let list=mySubjects(req);
 return !list||list.includes(subject);}
+const Z=require('zlib');
+function crc32(buf){let table=crc32.t;
+if(!table){table=crc32.t=[];for(let n=0;n<256;n++){let c=n;
+for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;table[n]=c;}}
+let crc=0xFFFFFFFF;
+for(let i=0;i<buf.length;i++)crc=table[(crc^buf[i])&0xFF]^(crc>>>8);
+return (crc^0xFFFFFFFF)>>>0;}
+function pngChunk(type,data){let len=Buffer.alloc(4);len.writeUInt32BE(data.length);
+let td=Buffer.concat([Buffer.from(type),data]);
+let crc=Buffer.alloc(4);crc.writeUInt32BE(crc32(td));
+return Buffer.concat([len,td,crc]);}
+function makeIcon(size){let raw=Buffer.alloc(size*(size*4+1));
+for(let y=0;y<size;y++){let row=y*(size*4+1);raw[row]=0;
+for(let x=0;x<size;x++){let i=row+1+x*4;
+let dx=x-size/2,dy=y-size/2,dist=Math.sqrt(dx*dx+dy*dy);
+let gold=dist<size*0.30,white=dist<size*0.16;
+raw[i]=white?255:gold?255:70;
+raw[i+1]=white?255:gold?190:23;
+raw[i+2]=white?255:gold?0:143;raw[i+3]=255;}}
+let ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(size,0);ihdr.writeUInt32BE(size,4);
+ihdr[8]=8;ihdr[9]=6;
+return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+pngChunk('IHDR',ihdr),pngChunk('IDAT',Z.deflateSync(raw)),pngChunk('IEND',Buffer.alloc(0))]);}
 const S=H.createServer(async(req,res)=>{
 const url=new URL(req.url,'http://x'),path=url.pathname;
+if(path=='/manifest.json')return send(res,200,JSON.stringify({
+name:'Bin Salem Quiz',short_name:'BinSalemQuiz',start_url:'/',scope:'/',
+display:'standalone',dir:'rtl',lang:'ar',
+background_color:'#46178f',theme_color:'#46178f',
+icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},
+{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]}),
+'application/manifest+json; charset=utf-8');
+if(path=='/sw.js')return send(res,200,
+"self.addEventListener('install',e=>self.skipWaiting());"+
+"self.addEventListener('activate',e=>e.waitUntil(clients.claim()));"+
+"self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).catch(()=>caches.match('/')));});",
+'text/javascript; charset=utf-8');
+if(path=='/icon-192.png'||path=='/icon-512.png'){
+let size=path.includes('512')?512:192;
+return send(res,200,makeIcon(size),'image/png');}
 if(path=='/')return send(res,200,page,'text/html; charset=utf-8');
 if(path=='/api/login'){let b=await body(req),user=null;
 if(b.role=='admin'&&b.u=='admin'&&b.p=='admin123')user={role:'admin',name:'المدير',code:'admin'};
